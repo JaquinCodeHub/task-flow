@@ -1,0 +1,713 @@
+classDiagram
+    %% Comentarios:
+    %% - Diagrama de clases para aplicación Kanban tipo Trello con colaboración en tiempo real
+    %% - Arquitectura hexagonal con separación Backend API + Frontend SPA
+    %% - Incluye WebSockets, drag & drop, notificaciones push y sincronización en tiempo real
+    %% - Patrones: Repository, CQRS, Event Sourcing, Domain Events, Real-time Communication
+
+    %% === CLASES BASE Y ABSTRACTAS ===
+    class BaseEntity {
+        <<abstract>>
+        +UUID id
+        +DateTime createdAt
+        +DateTime updatedAt
+        +boolean isDeleted
+        +void markAsDeleted()
+        +boolean isNew()
+        +void updateTimestamp()
+    }
+
+    class AggregateRoot {
+        <<abstract>>
+        +List~DomainEvent~ domainEvents
+        +void addDomainEvent(DomainEvent event)
+        +void clearDomainEvents()
+        +List~DomainEvent~ getDomainEvents()
+        +void apply(DomainEvent event)
+    }
+
+    %% === VALUE OBJECTS ===
+    class UserId {
+        +UUID value
+        +UserId(UUID id)
+        +string toString()
+        +boolean equals(UserId other)
+        +static UserId generate()
+        +static UserId fromString(string id)
+    }
+
+    class BoardId {
+        +UUID value
+        +BoardId(UUID id)
+        +string toString()
+        +boolean equals(BoardId other)
+        +static BoardId generate()
+    }
+
+    class Position {
+        +int value
+        +Position(int position)
+        +Position increment()
+        +Position decrement()
+        +boolean isBefore(Position other)
+        +boolean isAfter(Position other)
+        +static Position first()
+        +static Position between(Position a, Position b)
+    }
+
+    class Color {
+        +string hexValue
+        +Color(string hex)
+        +boolean isValid()
+        +string toRgb()
+        +string toCss()
+        +static Color defaultBlue()
+        +static Color random()
+    }
+
+    class Email {
+        +string value
+        +Email(string email)
+        +boolean isValid()
+        +string getDomain()
+        +string getLocalPart()
+        +static Email fromString(string email)
+    }
+
+    %% === DOMAIN ENTITIES ===
+    class User {
+        +UserId id
+        +Email email
+        +string passwordHash
+        +string username
+        +string fullName
+        +string avatarUrl
+        +boolean isActive
+        +boolean emailVerified
+        +DateTime lastSeenAt
+        +UserPreferences preferences
+        +void updateProfile(string fullName, string avatarUrl)
+        +void changePassword(string newPasswordHash)
+        +void markAsSeen()
+        +void verifyEmail()
+        +boolean canAccessBoard(BoardId boardId)
+        +boolean hasPermission(Permission permission)
+        +void updatePreferences(UserPreferences prefs)
+    }
+
+    class UserPreferences {
+        +JSON notificationsConfig
+        +JSON uiPreferences
+        +string timezone
+        +string language
+        +JSON shortcuts
+        +void enableNotification(NotificationType type)
+        +void disableNotification(NotificationType type)
+        +void setLanguage(string lang)
+        +void setTimezone(string tz)
+    }
+
+    class Workspace {
+        +UUID id
+        +string name
+        +string description
+        +string slug
+        +Color color
+        +string icon
+        +UserId ownerId
+        +Visibility visibility
+        +List~WorkspaceMember~ members
+        +List~Board~ boards
+        +void addMember(UserId userId, Role role)
+        +void removeMember(UserId userId)
+        +void updateMemberRole(UserId userId, Role newRole)
+        +boolean canUserAccess(UserId userId)
+        +void createBoard(string name, UserId creatorId)
+        +void updateDetails(string name, string description)
+    }
+
+    class WorkspaceMember {
+        +UUID id
+        +UUID workspaceId
+        +UserId userId
+        +Role role
+        +UserId invitedById
+        +MembershipStatus status
+        +DateTime joinedAt
+        +boolean isActive()
+        +boolean canInviteOthers()
+        +boolean canManageBoards()
+        +void activate()
+        +void deactivate()
+    }
+
+    class Board {
+        +BoardId id
+        +string name
+        +string description
+        +string slug
+        +Color backgroundColor
+        +string backgroundImage
+        +UUID workspaceId
+        +UserId createdById
+        +Visibility visibility
+        +boolean isStarred
+        +boolean isClosed
+        +boolean allowComments
+        +JSON settings
+        +Position position
+        +DateTime lastActivityAt
+        +List~BoardList~ lists
+        +List~BoardMember~ members
+        +List~Label~ labels
+        +void addList(string name, UserId creatorId)
+        +void reorderLists(List~UUID~ listIds)
+        +void addMember(UserId userId, Role role)
+        +void removeMember(UserId userId)
+        +void updateSettings(JSON newSettings)
+        +void close()
+        +void reopen()
+        +void archive()
+        +boolean canUserEdit(UserId userId)
+        +boolean canUserView(UserId userId)
+    }
+
+    class BoardList {
+        +UUID id
+        +string name
+        +Color color
+        +BoardId boardId
+        +UserId createdById
+        +Position position
+        +boolean isArchived
+        +JSON settings
+        +List~Card~ cards
+        +void addCard(string title, UserId creatorId)
+        +void reorderCards(List~UUID~ cardIds)
+        +void moveCard(UUID cardId, Position newPosition)
+        +void archive()
+        +void restore()
+        +void updateName(string newName)
+        +int getCardCount()
+        +List~Card~ getActiveCards()
+    }
+
+    class Card {
+        +UUID id
+        +string title
+        +string description
+        +Color coverColor
+        +string coverImage
+        +UUID listId
+        +UserId createdById
+        +Position position
+        +Date dueDate
+        +DateTime dueTime
+        +boolean isCompleted
+        +boolean isArchived
+        +List~Label~ labels
+        +JSON customFields
+        +DateTime completedAt
+        +List~CardAssignment~ assignments
+        +List~CardWatcher~ watchers
+        +List~Comment~ comments
+        +List~Attachment~ attachments
+        +List~Checklist~ checklists
+        +void updateTitle(string newTitle)
+        +void updateDescription(string newDescription)
+        +void setDueDate(Date date, DateTime time)
+        +void complete()
+        +void reopen()
+        +void archive()
+        +void restore()
+        +void assignUser(UserId userId)
+        +void unassignUser(UserId userId)
+        +void addWatcher(UserId userId)
+        +void removeWatcher(UserId userId)
+        +void addLabel(UUID labelId)
+        +void removeLabel(UUID labelId)
+        +void moveTo(UUID newListId, Position newPosition)
+        +boolean isOverdue()
+        +boolean isAssignedTo(UserId userId)
+        +boolean isWatchedBy(UserId userId)
+    }
+
+    class Comment {
+        +UUID id
+        +string content
+        +UUID cardId
+        +UserId userId
+        +UUID parentCommentId
+        +boolean isEdited
+        +DateTime editedAt
+        +List~CommentMention~ mentions
+        +void updateContent(string newContent)
+        +void addMention(UserId userId, int position)
+        +void delete()
+        +boolean isReply()
+        +boolean canEdit(UserId currentUserId)
+    }
+
+    class Attachment {
+        +UUID id
+        +string filename
+        +string mimeType
+        +long fileSize
+        +string fileUrl
+        +string thumbnailUrl
+        +UUID cardId
+        +UserId uploadedById
+        +boolean isCover
+        +void setAsCover()
+        +void removeCover()
+        +void delete()
+        +boolean isImage()
+        +boolean isDocument()
+        +string getDisplaySize()
+    }
+
+    class Checklist {
+        +UUID id
+        +string name
+        +UUID cardId
+        +UserId createdById
+        +Position position
+        +List~ChecklistItem~ items
+        +void addItem(string name, UserId assignedTo)
+        +void reorderItems(List~UUID~ itemIds)
+        +void delete()
+        +int getCompletedCount()
+        +int getTotalCount()
+        +double getCompletionPercentage()
+    }
+
+    class ChecklistItem {
+        +UUID id
+        +string name
+        +UUID checklistId
+        +UserId assignedToId
+        +boolean isCompleted
+        +Position position
+        +Date dueDate
+        +DateTime completedAt
+        +void complete()
+        +void reopen()
+        +void updateName(string newName)
+        +void assignTo(UserId userId)
+        +void setDueDate(Date date)
+        +boolean isOverdue()
+    }
+
+    class Label {
+        +UUID id
+        +string name
+        +Color color
+        +BoardId boardId
+        +UserId createdById
+        +void updateName(string newName)
+        +void updateColor(Color newColor)
+        +void delete()
+        +boolean isUsedInBoard()
+    }
+
+    class Activity {
+        +UUID id
+        +ActivityType actionType
+        +string description
+        +JSON data
+        +UserId userId
+        +BoardId boardId
+        +UUID cardId
+        +UUID listId
+        +DateTime createdAt
+        +string getFormattedDescription()
+        +boolean isVisible(UserId currentUserId)
+        +JSON toEventData()
+    }
+
+    class Notification {
+        +UUID id
+        +NotificationType type
+        +string title
+        +string message
+        +JSON data
+        +UserId userId
+        +UserId triggeredById
+        +BoardId boardId
+        +UUID cardId
+        +boolean isRead
+        +DateTime readAt
+        +void markAsRead()
+        +void markAsUnread()
+        +boolean isRecent()
+        +string getDisplayText()
+    }
+
+    class Invitation {
+        +UUID id
+        +Email email
+        +InvitationType type
+        +UUID workspaceId
+        +BoardId boardId
+        +Role role
+        +UserId invitedById
+        +string token
+        +InvitationStatus status
+        +DateTime expiresAt
+        +DateTime acceptedAt
+        +void accept(UserId userId)
+        +void cancel()
+        +void expire()
+        +boolean isExpired()
+        +boolean isValid()
+        +string getInviteUrl()
+    }
+
+    %% === ENUMS ===
+    class Role {
+        <<enumeration>>
+        OWNER
+        ADMIN
+        MEMBER
+        VIEWER
+        +string getDisplayName()
+        +List~Permission~ getPermissions()
+        +boolean canManageMembers()
+        +boolean canEditBoard()
+        +boolean canDeleteCards()
+    }
+
+    class Visibility {
+        <<enumeration>>
+        PRIVATE
+        WORKSPACE
+        PUBLIC
+        +string getDescription()
+        +boolean allowsPublicAccess()
+    }
+
+    class ActivityType {
+        <<enumeration>>
+        CARD_CREATED
+        CARD_MOVED
+        CARD_UPDATED
+        CARD_ARCHIVED
+        CARD_ASSIGNED
+        LIST_CREATED
+        LIST_MOVED
+        BOARD_CREATED
+        MEMBER_ADDED
+        COMMENT_ADDED
+        +string getTemplate()
+        +boolean requiresNotification()
+    }
+
+    class NotificationType {
+        <<enumeration>>
+        CARD_ASSIGNED
+        CARD_DUE_SOON
+        COMMENT_MENTION
+        BOARD_INVITATION
+        CARD_ACTIVITY
+        +string getIcon()
+        +boolean isRealTime()
+        +boolean requiresEmail()
+    }
+
+    %% === DOMAIN SERVICES ===
+    class BoardPermissionService {
+        +boolean canUserViewBoard(UserId userId, BoardId boardId)
+        +boolean canUserEditBoard(UserId userId, BoardId boardId)
+        +boolean canUserManageMembers(UserId userId, BoardId boardId)
+        +boolean canUserInviteMembers(UserId userId, BoardId boardId)
+        +List~Permission~ getUserPermissions(UserId userId, BoardId boardId)
+        +Role getUserRole(UserId userId, BoardId boardId)
+    }
+
+    class CardMovementService {
+        +void moveCard(UUID cardId, UUID targetListId, Position position)
+        +void reorderCardsInList(UUID listId, List~UUID~ cardIds)
+        +void validateMovement(UUID cardId, UUID targetListId)
+        +Position calculateNewPosition(UUID listId, int index)
+        +void updateCardPositions(UUID listId)
+    }
+
+    class NotificationService {
+        +void notifyCardAssigned(UUID cardId, UserId assignedUserId)
+        +void notifyCardMoved(UUID cardId, UUID fromListId, UUID toListId)
+        +void notifyCommentAdded(UUID commentId)
+        +void notifyMentioned(UserId userId, UUID commentId)
+        +void notifyDueDateApproaching(UUID cardId)
+        +void sendBoardInvitation(UUID invitationId)
+        +List~Notification~ getUnreadNotifications(UserId userId)
+    }
+
+    class ActivityTrackingService {
+        +void recordCardCreated(UUID cardId, UserId userId)
+        +void recordCardMoved(UUID cardId, UUID fromListId, UUID toListId, UserId userId)
+        +void recordCardUpdated(UUID cardId, string changes, UserId userId)
+        +void recordMemberAdded(BoardId boardId, UserId newMemberId, UserId addedById)
+        +void recordCommentAdded(UUID commentId, UserId userId)
+        +List~Activity~ getBoardActivity(BoardId boardId, int limit)
+    }
+
+    class RealTimeService {
+        +void broadcastCardMoved(BoardId boardId, CardMovedEvent event)
+        +void broadcastCardUpdated(BoardId boardId, CardUpdatedEvent event)
+        +void broadcastListUpdated(BoardId boardId, ListUpdatedEvent event)
+        +void broadcastBoardUpdated(BoardId boardId, BoardUpdatedEvent event)
+        +void broadcastUserActivity(BoardId boardId, UserActivityEvent event)
+        +void notifyUserJoined(BoardId boardId, UserId userId)
+        +void notifyUserLeft(BoardId boardId, UserId userId)
+    }
+
+    %% === APPLICATION SERVICES ===
+    class BoardApplicationService {
+        -IBoardRepository boardRepository
+        -IUserRepository userRepository
+        -BoardPermissionService permissionService
+        -ActivityTrackingService activityService
+        -RealTimeService realTimeService
+        +BoardDto createBoard(CreateBoardCommand command)
+        +BoardDto updateBoard(UpdateBoardCommand command)
+        +void deleteBoard(DeleteBoardCommand command)
+        +BoardDto getBoard(UUID boardId, UserId currentUserId)
+        +List~BoardDto~ getUserBoards(UserId userId)
+        +void addMemberToBoard(AddMemberCommand command)
+        +void removeMemberFromBoard(RemoveMemberCommand command)
+        +void updateBoardSettings(UpdateSettingsCommand command)
+    }
+
+    class CardApplicationService {
+        -ICardRepository cardRepository
+        -IBoardListRepository listRepository
+        -CardMovementService movementService
+        -NotificationService notificationService
+        -ActivityTrackingService activityService
+        -RealTimeService realTimeService
+        +CardDto createCard(CreateCardCommand command)
+        +CardDto updateCard(UpdateCardCommand command)
+        +void deleteCard(DeleteCardCommand command)
+        +void moveCard(MoveCardCommand command)
+        +void assignUserToCard(AssignUserCommand command)
+        +void addWatcherToCard(AddWatcherCommand command)
+        +void addCommentToCard(AddCommentCommand command)
+        +CardDto getCard(UUID cardId, UserId currentUserId)
+    }
+
+    class ListApplicationService {
+        -IBoardListRepository listRepository
+        -IBoardRepository boardRepository
+        -ActivityTrackingService activityService
+        -RealTimeService realTimeService
+        +ListDto createList(CreateListCommand command)
+        +ListDto updateList(UpdateListCommand command)
+        +void deleteList(DeleteListCommand command)
+        +void reorderLists(ReorderListsCommand command)
+        +ListDto getList(UUID listId, UserId currentUserId)
+        +List~ListDto~ getBoardLists(BoardId boardId, UserId currentUserId)
+    }
+
+    class UserApplicationService {
+        -IUserRepository userRepository
+        -NotificationService notificationService
+        +UserDto registerUser(RegisterUserCommand command)
+        +UserDto authenticateUser(LoginCommand command)
+        +void updateUserProfile(UpdateProfileCommand command)
+        +void changePassword(ChangePasswordCommand command)
+        +UserDto getCurrentUser(UserId userId)
+        +List~NotificationDto~ getNotifications(UserId userId)
+        +void markNotificationAsRead(UUID notificationId, UserId userId)
+    }
+
+    class CollaborationService {
+        -IInvitationRepository invitationRepository
+        -IBoardRepository boardRepository
+        -IWorkspaceRepository workspaceRepository
+        -NotificationService notificationService
+        +InvitationDto inviteUserToBoard(InviteBoardCommand command)
+        +InvitationDto inviteUserToWorkspace(InviteWorkspaceCommand command)
+        +void acceptInvitation(AcceptInvitationCommand command)
+        +void cancelInvitation(CancelInvitationCommand command)
+        +List~InvitationDto~ getPendingInvitations(Email email)
+        +List~MemberDto~ getBoardMembers(BoardId boardId, UserId currentUserId)
+    }
+
+    %% === DOMAIN EVENTS ===
+    class DomainEvent {
+        <<abstract>>
+        +UUID eventId
+        +DateTime occurredAt
+        +UserId userId
+        +string eventType
+        +JSON eventData
+    }
+
+    class CardMovedEvent {
+        +UUID cardId
+        +UUID fromListId
+        +UUID toListId
+        +Position newPosition
+        +BoardId boardId
+        +UserId movedById
+    }
+
+    class CardCreatedEvent {
+        +UUID cardId
+        +string title
+        +UUID listId
+        +BoardId boardId
+        +UserId createdById
+    }
+
+    class MemberAddedEvent {
+        +BoardId boardId
+        +UserId newMemberId
+        +UserId addedById
+        +Role role
+    }
+
+    class CommentAddedEvent {
+        +UUID commentId
+        +UUID cardId
+        +UserId userId
+        +string content
+        +List~UserId~ mentionedUsers
+    }
+
+    %% === REPOSITORIES ===
+    class IUserRepository {
+        <<interface>>
+        +Task~User~ getByIdAsync(UserId id)
+        +Task~User~ getByEmailAsync(Email email)
+        +Task~User~ getByUsernameAsync(string username)
+        +Task~List~User~~ getByIdsAsync(List~UserId~ ids)
+        +Task~User~ saveAsync(User user)
+        +Task~boolean~ existsByEmailAsync(Email email)
+        +Task~boolean~ existsByUsernameAsync(string username)
+    }
+
+    class IBoardRepository {
+        <<interface>>
+        +Task~Board~ getByIdAsync(BoardId id)
+        +Task~Board~ getBySlugAsync(string slug)
+        +Task~List~Board~~ getUserBoardsAsync(UserId userId)
+        +Task~List~Board~~ getWorkspaceBoardsAsync(UUID workspaceId)
+        +Task~Board~ saveAsync(Board board)
+        +Task~void~ deleteAsync(BoardId id)
+        +Task~boolean~ existsBySlugAsync(string slug)
+    }
+
+    class ICardRepository {
+        <<interface>>
+        +Task~Card~ getByIdAsync(UUID id)
+        +Task~List~Card~~ getListCardsAsync(UUID listId)
+        +Task~List~Card~~ getUserAssignedCardsAsync(UserId userId)
+        +Task~List~Card~~ getCardsWithDueDateAsync(Date date)
+        +Task~Card~ saveAsync(Card card)
+        +Task~void~ deleteAsync(UUID id)
+    }
+
+    class IBoardListRepository {
+        <<interface>>
+        +Task~BoardList~ getByIdAsync(UUID id)
+        +Task~List~BoardList~~ getBoardListsAsync(BoardId boardId)
+        +Task~BoardList~ saveAsync(BoardList list)
+        +Task~void~ deleteAsync(UUID id)
+        +Task~void~ reorderListsAsync(BoardId boardId, List~UUID~ listIds)
+    }
+
+    %% === DTOs ===
+    class BoardDto {
+        +UUID id
+        +string name
+        +string description
+        +string slug
+        +string backgroundColor
+        +string backgroundImage
+        +boolean isStarred
+        +boolean isClosed
+        +DateTime lastActivityAt
+        +List~ListDto~ lists
+        +List~MemberDto~ members
+        +List~LabelDto~ labels
+        +PermissionsDto currentUserPermissions
+    }
+
+    class CardDto {
+        +UUID id
+        +string title
+        +string description
+        +string coverColor
+        +string coverImage
+        +UUID listId
+        +Position position
+        +Date dueDate
+        +DateTime dueTime
+        +boolean isCompleted
+        +List~LabelDto~ labels
+        +List~AssignmentDto~ assignments
+        +List~CommentDto~ comments
+        +List~AttachmentDto~ attachments
+        +List~ChecklistDto~ checklists
+        +boolean isOverdue
+    }
+
+    class ListDto {
+        +UUID id
+        +string name
+        +string color
+        +Position position
+        +List~CardDto~ cards
+        +int cardCount
+    }
+
+    %% === RELACIONES DE HERENCIA ===
+    BaseEntity <|-- AggregateRoot
+    AggregateRoot <|-- User
+    AggregateRoot <|-- Board
+    AggregateRoot <|-- Card
+    BaseEntity <|-- BoardList
+    BaseEntity <|-- Comment
+    BaseEntity <|-- Workspace
+
+    DomainEvent <|-- CardMovedEvent
+    DomainEvent <|-- CardCreatedEvent
+    DomainEvent <|-- MemberAddedEvent
+    DomainEvent <|-- CommentAddedEvent
+
+    %% === RELACIONES DE COMPOSICIÓN ===
+    User "1" *-- "1" UserPreferences : contiene
+    Workspace "1" *-- "0..*" WorkspaceMember : tiene
+    Workspace "1" *-- "0..*" Board : contiene
+    Board "1" *-- "0..*" BoardList : tiene
+    Board "1" *-- "0..*" Label : define
+    BoardList "1" *-- "0..*" Card : contiene
+    Card "1" *-- "0..*" Comment : tiene
+    Card "1" *-- "0..*" Attachment : tiene
+    Card "1" *-- "0..*" Checklist : tiene
+    Checklist "1" *-- "0..*" ChecklistItem : contiene
+
+    %% === RELACIONES DE DEPENDENCIA ===
+    BoardApplicationService --> IBoardRepository : usa
+    CardApplicationService --> ICardRepository : usa
+    ListApplicationService --> IBoardListRepository : usa
+    UserApplicationService --> IUserRepository : usa
+
+    BoardApplicationService --> BoardPermissionService : usa
+    CardApplicationService --> CardMovementService : usa
+    UserApplicationService --> NotificationService : usa
+    CollaborationService --> NotificationService : usa
+
+    CardMovementService --> RealTimeService : notifica
+    NotificationService --> RealTimeService : usa
+    ActivityTrackingService --> RealTimeService : publica
+
+    %% === RELACIONES DE VALUE OBJECTS ===
+    User --> UserId : identificado_por
+    User --> Email : tiene
+    Board --> BoardId : identificado_por
+    Board --> Color : tiene
+    Card --> Position : posicionado_en
+    Label --> Color : tiene
+    Invitation --> Email : dirigida_a

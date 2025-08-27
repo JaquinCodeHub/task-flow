@@ -1,0 +1,377 @@
+erDiagram
+    %% Comentarios:
+    %% - ERD para aplicación Kanban tipo Trello con colaboración en tiempo real
+    %% - Estructura para usuarios, tableros, listas, tarjetas y permisos
+    %% - Incluye sistema de invitaciones, comentarios y actividad en tiempo real
+    %% - Optimizado para drag & drop y sincronización WebSocket
+
+    %% === ENTIDADES DE AUTENTICACIÓN Y USUARIOS ===
+    USERS {
+        uuid id PK "UUID único del usuario"
+        varchar email UK "Email único para login"
+        varchar password_hash "Hash de contraseña bcrypt"
+        varchar username UK "Nombre de usuario único"
+        varchar full_name "Nombre completo"
+        varchar avatar_url "URL de imagen de perfil"
+        boolean is_active "Usuario activo"
+        boolean email_verified "Email verificado"
+        timestamp last_seen_at "Última vez activo"
+        timestamp created_at "Fecha de registro"
+        timestamp updated_at "Última actualización"
+    }
+
+    USER_SESSIONS {
+        uuid id PK "UUID de la sesión"
+        uuid user_id FK "Usuario relacionado"
+        varchar refresh_token UK "Token de renovación JWT"
+        varchar device_info "Información del dispositivo"
+        varchar ip_address "IP del cliente"
+        varchar user_agent "Navegador del cliente"
+        timestamp expires_at "Fecha de expiración"
+        boolean is_active "Sesión activa"
+        timestamp created_at "Fecha de creación"
+        timestamp last_used_at "Último uso"
+    }
+
+    %% === ENTIDADES DE TABLEROS Y ORGANIZACIÓN ===
+    WORKSPACES {
+        uuid id PK "UUID del workspace"
+        varchar name "Nombre del workspace"
+        varchar description "Descripción del workspace"
+        varchar slug UK "Slug único para URL"
+        varchar color "Color del workspace"
+        varchar icon "Icono del workspace"
+        uuid owner_id FK "Usuario propietario"
+        enum visibility "Visibilidad (private, team, public)"
+        boolean is_active "Workspace activo"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    BOARDS {
+        uuid id PK "UUID del tablero"
+        varchar name "Nombre del tablero"
+        varchar description "Descripción del tablero"
+        varchar slug UK "Slug único para URL"
+        varchar background_color "Color de fondo"
+        varchar background_image "Imagen de fondo URL"
+        uuid workspace_id FK "Workspace relacionado"
+        uuid created_by_id FK "Usuario que creó"
+        enum visibility "Visibilidad (private, workspace, public)"
+        boolean is_starred "Tablero destacado"
+        boolean is_closed "Tablero cerrado"
+        boolean allow_comments "Permitir comentarios"
+        json settings "Configuraciones JSON"
+        integer position "Posición en workspace"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+        timestamp last_activity_at "Última actividad"
+    }
+
+    BOARD_LISTS {
+        uuid id PK "UUID de la lista"
+        varchar name "Nombre de la lista"
+        varchar color "Color de la lista"
+        uuid board_id FK "Tablero relacionado"
+        uuid created_by_id FK "Usuario que creó"
+        integer position "Posición en el tablero"
+        boolean is_archived "Lista archivada"
+        json settings "Configuraciones JSON"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    CARDS {
+        uuid id PK "UUID de la tarjeta"
+        varchar title "Título de la tarjeta"
+        text description "Descripción detallada"
+        varchar cover_color "Color de portada"
+        varchar cover_image "Imagen de portada URL"
+        uuid list_id FK "Lista relacionada"
+        uuid created_by_id FK "Usuario que creó"
+        integer position "Posición en la lista"
+        date due_date "Fecha de vencimiento"
+        datetime due_time "Hora de vencimiento"
+        boolean is_completed "Tarea completada"
+        boolean is_archived "Tarjeta archivada"
+        json labels "Etiquetas JSON array"
+        json custom_fields "Campos personalizados JSON"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+        timestamp completed_at "Fecha de completado"
+    }
+
+    %% === ENTIDADES DE COLABORACIÓN ===
+    WORKSPACE_MEMBERS {
+        uuid id PK "UUID de membresía"
+        uuid workspace_id FK "Workspace relacionado"
+        uuid user_id FK "Usuario relacionado"
+        enum role "Rol (owner, admin, member, viewer)"
+        uuid invited_by_id FK "Usuario que invitó"
+        enum status "Estado (pending, active, inactive)"
+        timestamp joined_at "Fecha de unión"
+        timestamp invited_at "Fecha de invitación"
+        timestamp created_at "Fecha de creación"
+    }
+
+    BOARD_MEMBERS {
+        uuid id PK "UUID de membresía"
+        uuid board_id FK "Tablero relacionado"
+        uuid user_id FK "Usuario relacionado"
+        enum role "Rol (admin, member, viewer)"
+        uuid invited_by_id FK "Usuario que invitó"
+        enum status "Estado (pending, active, inactive)"
+        timestamp joined_at "Fecha de unión"
+        timestamp invited_at "Fecha de invitación"
+        timestamp created_at "Fecha de creación"
+    }
+
+    CARD_ASSIGNMENTS {
+        uuid id PK "UUID de asignación"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid user_id FK "Usuario asignado"
+        uuid assigned_by_id FK "Usuario que asignó"
+        timestamp assigned_at "Fecha de asignación"
+        timestamp created_at "Fecha de creación"
+    }
+
+    CARD_WATCHERS {
+        uuid id PK "UUID de seguimiento"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid user_id FK "Usuario que sigue"
+        boolean is_watching "Está siguiendo activamente"
+        timestamp started_watching_at "Comenzó a seguir"
+        timestamp created_at "Fecha de creación"
+    }
+
+    %% === ENTIDADES DE COMUNICACIÓN ===
+    COMMENTS {
+        uuid id PK "UUID del comentario"
+        text content "Contenido del comentario"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid user_id FK "Usuario que comentó"
+        uuid parent_comment_id FK "Comentario padre (respuestas)"
+        boolean is_edited "Comentario editado"
+        timestamp edited_at "Fecha de edición"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    COMMENT_MENTIONS {
+        uuid id PK "UUID de mención"
+        uuid comment_id FK "Comentario relacionado"
+        uuid user_id FK "Usuario mencionado"
+        integer position "Posición en el texto"
+        timestamp created_at "Fecha de mención"
+    }
+
+    %% === ENTIDADES DE ARCHIVOS Y MEDIOS ===
+    ATTACHMENTS {
+        uuid id PK "UUID del archivo"
+        varchar filename "Nombre original del archivo"
+        varchar mime_type "Tipo MIME"
+        integer file_size "Tamaño en bytes"
+        varchar file_url "URL del archivo"
+        varchar thumbnail_url "URL miniatura"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid uploaded_by_id FK "Usuario que subió"
+        boolean is_cover "Es imagen de portada"
+        timestamp created_at "Fecha de subida"
+    }
+
+    %% === ENTIDADES DE ACTIVIDAD Y HISTORIAL ===
+    ACTIVITIES {
+        uuid id PK "UUID de actividad"
+        enum action_type "Tipo de acción"
+        text description "Descripción de la actividad"
+        json data "Datos adicionales JSON"
+        uuid user_id FK "Usuario que realizó acción"
+        uuid board_id FK "Tablero relacionado"
+        uuid card_id FK "Tarjeta relacionada (opcional)"
+        uuid list_id FK "Lista relacionada (opcional)"
+        timestamp created_at "Fecha de la actividad"
+    }
+
+    BOARD_VIEWS {
+        uuid id PK "UUID de vista"
+        uuid board_id FK "Tablero relacionado"
+        uuid user_id FK "Usuario que vio"
+        timestamp viewed_at "Fecha de visualización"
+        varchar session_id "ID de sesión"
+        timestamp created_at "Fecha de creación"
+    }
+
+    %% === ENTIDADES DE NOTIFICACIONES ===
+    NOTIFICATIONS {
+        uuid id PK "UUID de notificación"
+        enum type "Tipo de notificación"
+        varchar title "Título de la notificación"
+        text message "Mensaje de notificación"
+        json data "Datos adicionales JSON"
+        uuid user_id FK "Usuario destinatario"
+        uuid triggered_by_id FK "Usuario que activó"
+        uuid board_id FK "Tablero relacionado"
+        uuid card_id FK "Tarjeta relacionada"
+        boolean is_read "Notificación leída"
+        timestamp read_at "Fecha de lectura"
+        timestamp created_at "Fecha de creación"
+    }
+
+    %% === ENTIDADES DE INVITACIONES ===
+    INVITATIONS {
+        uuid id PK "UUID de invitación"
+        varchar email "Email del invitado"
+        enum type "Tipo (workspace, board)"
+        uuid workspace_id FK "Workspace relacionado"
+        uuid board_id FK "Tablero relacionado"
+        enum role "Rol propuesto"
+        uuid invited_by_id FK "Usuario que invitó"
+        varchar token UK "Token único de invitación"
+        enum status "Estado (pending, accepted, expired, cancelled)"
+        timestamp expires_at "Fecha de expiración"
+        timestamp accepted_at "Fecha de aceptación"
+        timestamp created_at "Fecha de creación"
+    }
+
+    %% === ENTIDADES DE CHECKLIST ===
+    CHECKLISTS {
+        uuid id PK "UUID de checklist"
+        varchar name "Nombre del checklist"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid created_by_id FK "Usuario que creó"
+        integer position "Posición en la tarjeta"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    CHECKLIST_ITEMS {
+        uuid id PK "UUID del item"
+        varchar name "Nombre del item"
+        uuid checklist_id FK "Checklist relacionado"
+        uuid assigned_to_id FK "Usuario asignado"
+        boolean is_completed "Item completado"
+        integer position "Posición en checklist"
+        date due_date "Fecha de vencimiento"
+        timestamp completed_at "Fecha de completado"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    %% === ENTIDADES DE ETIQUETAS ===
+    LABELS {
+        uuid id PK "UUID de etiqueta"
+        varchar name "Nombre de la etiqueta"
+        varchar color "Color hexadecimal"
+        uuid board_id FK "Tablero relacionado"
+        uuid created_by_id FK "Usuario que creó"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    CARD_LABELS {
+        uuid id PK "UUID de asignación"
+        uuid card_id FK "Tarjeta relacionada"
+        uuid label_id FK "Etiqueta relacionada"
+        timestamp created_at "Fecha de asignación"
+    }
+
+    %% === ENTIDADES DE TEMPLATES ===
+    BOARD_TEMPLATES {
+        uuid id PK "UUID del template"
+        varchar name "Nombre del template"
+        varchar description "Descripción del template"
+        varchar category "Categoría del template"
+        json structure "Estructura JSON (listas, tarjetas)"
+        uuid created_by_id FK "Usuario que creó"
+        boolean is_public "Template público"
+        integer usage_count "Veces usado"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    %% === ENTIDADES DE CONFIGURACIÓN ===
+    USER_PREFERENCES {
+        uuid id PK "UUID de preferencias"
+        uuid user_id FK "Usuario relacionado"
+        json notifications_config "Configuración notificaciones"
+        json ui_preferences "Preferencias de interfaz"
+        varchar timezone "Zona horaria"
+        varchar language "Idioma preferido"
+        json shortcuts "Atajos de teclado personalizados"
+        timestamp created_at "Fecha de creación"
+        timestamp updated_at "Última actualización"
+    }
+
+    BOARD_BACKGROUNDS {
+        uuid id PK "UUID del fondo"
+        varchar name "Nombre del fondo"
+        varchar type "Tipo (color, gradient, image)"
+        varchar value "Valor (hex, URL, gradient CSS)"
+        varchar thumbnail_url "URL de miniatura"
+        boolean is_premium "Requiere premium"
+        boolean is_active "Fondo activo"
+        timestamp created_at "Fecha de creación"
+    }
+
+    %% === RELACIONES PRINCIPALES ===
+    USERS ||--o{ USER_SESSIONS : "mantiene"
+    USERS ||--o{ WORKSPACES : "posee"
+    USERS ||--o{ WORKSPACE_MEMBERS : "pertenece_a"
+    USERS ||--o{ BOARD_MEMBERS : "colabora_en"
+    USERS ||--o{ BOARDS : "crea"
+    USERS ||--o{ BOARD_LISTS : "crea"
+    USERS ||--o{ CARDS : "crea"
+    USERS ||--o{ COMMENTS : "escribe"
+    USERS ||--o{ ACTIVITIES : "realiza"
+    USERS ||--o{ NOTIFICATIONS : "recibe"
+    USERS ||--o{ INVITATIONS : "envía"
+    USERS ||--o{ USER_PREFERENCES : "configura"
+
+    WORKSPACES ||--o{ BOARDS : "contiene"
+    WORKSPACES ||--o{ WORKSPACE_MEMBERS : "tiene_miembros"
+    WORKSPACES ||--o{ INVITATIONS : "invitaciones_a"
+
+    BOARDS ||--o{ BOARD_LISTS : "tiene"
+    BOARDS ||--o{ BOARD_MEMBERS : "tiene_miembros"
+    BOARDS ||--o{ ACTIVITIES : "registra"
+    BOARDS ||--o{ BOARD_VIEWS : "es_visto"
+    BOARDS ||--o{ LABELS : "tiene"
+    BOARDS ||--o{ INVITATIONS : "invitaciones_a"
+
+    BOARD_LISTS ||--o{ CARDS : "contiene"
+    BOARD_LISTS ||--o{ ACTIVITIES : "registra"
+
+    CARDS ||--o{ COMMENTS : "tiene"
+    CARDS ||--o{ ATTACHMENTS : "tiene"
+    CARDS ||--o{ CARD_ASSIGNMENTS : "asignada_a"
+    CARDS ||--o{ CARD_WATCHERS : "seguida_por"
+    CARDS ||--o{ CHECKLISTS : "tiene"
+    CARDS ||--o{ CARD_LABELS : "tiene"
+    CARDS ||--o{ ACTIVITIES : "registra"
+    CARDS ||--o{ NOTIFICATIONS : "genera"
+
+    COMMENTS ||--o{ COMMENTS : "responde_a"
+    COMMENTS ||--o{ COMMENT_MENTIONS : "menciona"
+
+    CHECKLISTS ||--o{ CHECKLIST_ITEMS : "contiene"
+
+    LABELS ||--o{ CARD_LABELS : "asignada_a"
+
+    INVITATIONS }o--|| USERS : "invitado"
+    INVITATIONS }o--|| WORKSPACES : "a_workspace"
+    INVITATIONS }o--|| BOARDS : "a_board"
+
+    CARD_ASSIGNMENTS }o--|| USERS : "asignado_a"
+    CARD_WATCHERS }o--|| USERS : "seguido_por"
+    CHECKLIST_ITEMS }o--|| USERS : "asignado_a"
+    COMMENT_MENTIONS }o--|| USERS : "menciona_a"
+
+    %% === ÍNDICES Y CONSTRAINTS IMPORTANTES ===
+    %% Índices para rendimiento en tiempo real:
+    %% - boards(workspace_id, is_closed, position)
+    %% - board_lists(board_id, is_archived, position)  
+    %% - cards(list_id, is_archived, position)
+    %% - activities(board_id, created_at DESC)
+    %% - notifications(user_id, is_read, created_at DESC)
+    %% - board_members(board_id, user_id, status)
+    %% - card_assignments(card_id, user_id)

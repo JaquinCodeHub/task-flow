@@ -1,0 +1,385 @@
+sequenceDiagram
+    %% Comentarios:
+    %% - Diagramas de secuencia para aplicación Kanban tipo Trello con tiempo real
+    %% - Arquitectura distribuida: Frontend SPA + Backend API + WebSockets
+    %% - Incluye flujos críticos: autenticación JWT, drag & drop en tiempo real, colaboración
+    %% - Considera optimistic updates, conflict resolution y sincronización offline
+
+    participant U as User (Frontend)
+    participant SW as Service Worker
+    participant CDN as Cloudflare CDN
+    participant LB as Load Balancer
+    participant GW as API Gateway
+    participant AS as Auth Service
+    participant BS as Board Service
+    participant NS as Notification Service
+    participant WS as WebSocket Server
+    participant RD as Redis Cache
+    participant RS as Redis Streams
+    participant MQ as Message Queue
+    participant DB as PostgreSQL
+    participant ES as Elasticsearch
+    participant S3 as File Storage
+    participant Email as Email Service
+
+    %% === DIAGRAMA 1: AUTENTICACIÓN Y CONEXIÓN INICIAL ===
+    Note over U,Email: 🔐 Flujo de Autenticación JWT + WebSocket Connection
+
+    U->>CDN: 1. GET /auth/login (React SPA)
+    CDN->>LB: 2. Forward to Load Balancer
+    LB->>U: 3. Serve cached React bundle
+    
+    Note over U: User enters credentials
+    U->>LB: 4. POST /auth/login (email, password)
+    LB->>GW: 5. Route to API Gateway
+    GW->>GW: 6. Rate limiting check (20 req/hour)
+    GW->>AS: 7. Forward to Auth Service
+    
+    AS->>DB: 8. SELECT * FROM users WHERE email = $1
+    DB->>AS: 9. User record with password_hash
+    AS->>AS: 10. bcrypt.compare(password, hash)
+    
+    alt Credentials valid
+        AS->>AS: 11. Generate JWT with user claims
+        AS->>RD: 12. Store refresh token in session cache
+        RD->>AS: 13. Session stored with TTL
+        AS->>DB: 14. UPDATE users SET last_seen_at = NOW()
+        AS->>GW: 15. {accessToken, refreshToken, user}
+        GW->>LB: 16. Forward response
+        LB->>U: 17. Authentication successful
+        
+        U->>U: 18. Store tokens in localStorage
+        U->>U: 19. Update Redux auth state
+        U->>U: 20. Navigate to /app/dashboard
+        
+        Note over U: Establish WebSocket connection
+        U->>WS: 21. WebSocket connection with JWT token
+        WS->>AS: 22. Validate JWT token
+        AS->>WS: 23. Token valid, user claims
+        WS->>RD: 24. Store connection: user_id -> connection_id
+        RD->>WS: 25. Connection registered
+        WS->>U: 26. WebSocket connected successfully
+        
+    else Credentials invalid
+        AS->>AS: 11. Log failed attempt
+        AS->>GW: 12. 401 Unauthorized
+        GW->>LB: 13. Forward error
+        LB->>U: 14. Authentication failed
+        U->>U: 15. Show error message
+    end
+
+    %% === DIAGRAMA 2: CARGA DE TABLERO CON TIEMPO REAL ===
+    Note over U,Email: 📋 Flujo de Carga de Tablero con Estado en Tiempo Real
+
+    U->>LB: 1. GET /api/boards/{boardSlug}
+    LB->>GW: 2. Route with JWT validation
+    GW->>GW: 3. Extract user claims from JWT
+    GW->>BS: 4. Forward to Board Service
+    
+    BS->>RD: 5. Check board cache: board:{boardSlug}
+    RD->>BS: 6. Cache miss - no cached data
+    
+    BS->>DB: 7. SELECT board with permissions check
+    Note over DB: Complex query with JOINs:<br/>boards + lists + cards + members + labels
+    DB->>BS: 8. Board data with nested relations
+    
+    BS->>BS: 9. Validate user permissions on board
+    BS->>RD: 10. Cache board data (TTL: 5 minutes)
+    RD->>BS: 11. Data cached successfully
+    
+    BS->>GW: 12. Board data with user permissions
+    GW->>LB: 13. Forward response
+    LB->>U: 14. Complete board structure
+    
+    U->>U: 15. Update Redux board state
+    U->>U: 16. Render Board component with lists/cards
+    
+    Note over U: Join board-specific WebSocket room
+    U->>WS: 17. emit('join_board', {boardId})
+    WS->>RD: 18. Add user to board presence list
+    RD->>WS: 19. User added to board:{boardId}:users
+    WS->>RS: 20. Publish user_joined event
+    RS->>WS: 21. Event published to board subscribers
+    WS->>U: 22. emit('user_joined', {userId, boardId})
+    
+    Note over U: Other users receive presence update
+    WS->>U: 23. emit('presence_update', {activeUsers})
+    U->>U: 24. Update user presence indicators
+
+    %% === DIAGRAMA 3: DRAG & DROP EN TIEMPO REAL ===
+    Note over U,Email: 🎯 Flujo de Drag & Drop con Optimistic Updates
+
+    Note over U: User drags card from List A to List B
+    U->>U: 1. onDragStart - set activeCard state
+    U->>U: 2. onDragEnd - calculate new position
+    U->>U: 3. OPTIMISTIC UPDATE: move card locally
+    U->>U: 4. Update Redux state immediately (smooth UX)
+    
+    U->>LB: 5. PUT /api/cards/{cardId}/move
+    Note over LB: Request payload:<br/>{targetListId, position: 131072}
+    LB->>GW: 6. Route with authorization
+    GW->>BS: 7. Forward to Board Service
+    
+    BS->>RD: 8. Check user permissions cache
+    RD->>BS: 9. User has board member permissions
+    
+    BS->>DB: 10. BEGIN TRANSACTION
+    DB->>BS: 11. Transaction started
+    
+    BS->>DB: 12. SELECT card WHERE id = $1 FOR UPDATE
+    DB->>BS: 13. Card locked for update
+    
+    BS->>BS: 14. Validate move (card exists, lists valid)
+    BS->>DB: 15. UPDATE cards SET list_id = $1, position = $2
+    DB->>BS: 16. Card updated successfully
+    
+    BS->>DB: 17. INSERT INTO activities (action, card_id, user_id)
+    DB->>BS: 18. Activity logged
+    
+    BS->>DB: 19. COMMIT TRANSACTION
+    DB->>BS: 20. Transaction committed
+    
+    BS->>RD: 21. Invalidate board cache
+    RD->>BS: 22. Cache invalidated
+    
+    BS->>RS: 23. Publish card_moved event
+    Note over RS: Event data:<br/>{cardId, fromListId, toListId, newPosition, movedBy}
+    RS->>WS: 24. Event received by WebSocket server
+    
+    WS->>RD: 25. Get users in board:{boardId}:users
+    RD->>WS: 26. List of connected users
+    
+    loop For each connected user except mover
+        WS->>U: 27. emit('card_moved', eventData)
+        U->>U: 28. Update Redux state with server data
+        U->>U: 29. Animate card movement smoothly
+    end
+    
+    BS->>GW: 30. 200 OK - Card moved successfully
+    GW->>LB: 31. Forward success response
+    LB->>U: 32. CONFIRM OPTIMISTIC UPDATE
+    U->>U: 33. Mark optimistic update as confirmed
+
+    %% === DIAGRAMA 4: COMENTARIOS CON MENCIONES ===
+    Note over U,Email: 💬 Flujo de Comentarios con Menciones y Notificaciones
+
+    Note over U: User types comment with mention
+    U->>U: 1. Type "@johndoe needs to review this"
+    U->>U: 2. Parse mentions in real-time
+    U->>U: 3. Show autocomplete dropdown
+    
+    U->>LB: 4. POST /api/cards/{cardId}/comments
+    Note over LB: Request payload:<br/>{content, mentions: [{userId, position}]}
+    LB->>GW: 5. Route with authorization
+    GW->>BS: 6. Forward to Board Service
+    
+    BS->>DB: 7. BEGIN TRANSACTION
+    DB->>BS: 8. Transaction started
+    
+    BS->>DB: 9. INSERT INTO comments (content, card_id, user_id)
+    DB->>BS: 10. Comment created with ID
+    
+    loop For each mention
+        BS->>DB: 11. INSERT INTO comment_mentions (comment_id, user_id, position)
+        DB->>BS: 12. Mention saved
+        
+        BS->>NS: 13. Create notification for mentioned user
+        NS->>DB: 14. INSERT INTO notifications
+        NS->>MQ: 15. Queue push notification
+    end
+    
+    BS->>DB: 16. INSERT INTO activities (action = 'comment_added')
+    DB->>BS: 17. Activity logged
+    
+    BS->>DB: 18. COMMIT TRANSACTION
+    DB->>BS: 19. Transaction committed
+    
+    BS->>RS: 20. Publish comment_added event
+    RS->>WS: 21. Event received
+    
+    WS->>RD: 22. Get board users
+    RD->>WS: 23. Active users list
+    
+    loop For each active user
+        WS->>U: 24. emit('comment_added', {commentId, cardId, content, user, mentions})
+        U->>U: 25. Add comment to card in real-time
+    end
+    
+    Note over MQ: Process notifications asynchronously
+    MQ->>NS: 26. Process notification job
+    NS->>NS: 27. Check user notification preferences
+    
+    alt User has push notifications enabled
+        NS->>WS: 28. Send push notification
+        WS->>U: 29. Web Push API notification
+        U->>SW: 30. Service Worker shows notification
+        SW->>U: 31. Native OS notification displayed
+    end
+    
+    alt User has email notifications enabled
+        NS->>Email: 32. Queue email notification
+        Email->>U: 33. Send mention email asynchronously
+    end
+
+    %% === DIAGRAMA 5: BÚSQUEDA GLOBAL ===
+    Note over U,Email: 🔍 Flujo de Búsqueda Global con Elasticsearch
+
+    U->>U: 1. User types in global search: "authentication bug"
+    U->>U: 2. Debounce input (300ms delay)
+    
+    U->>LB: 3. GET /api/search/global?q=authentication+bug
+    LB->>GW: 4. Route with JWT validation
+    GW->>BS: 5. Forward to Search Service
+    
+    BS->>RD: 6. Check search cache: search:auth_bug_hash
+    RD->>BS: 7. Cache miss - no cached results
+    
+    BS->>ES: 8. Multi-index search query
+    Note over ES: Search across:<br/>- boards (title, description)<br/>- cards (title, description)<br/>- comments (content)
+    ES->>ES: 9. Execute full-text search with user permissions
+    ES->>BS: 10. Search results with relevance scores
+    
+    BS->>BS: 11. Filter results by user board access
+    BS->>BS: 12. Aggregate and rank results
+    
+    BS->>RD: 13. Cache results (TTL: 2 minutes)
+    RD->>BS: 14. Results cached
+    
+    BS->>GW: 15. Search results with metadata
+    GW->>LB: 16. Forward response
+    LB->>U: 17. Display search results
+    
+    U->>U: 18. Render results grouped by type
+    U->>U: 19. Highlight search terms in results
+
+    %% === DIAGRAMA 6: TRABAJO OFFLINE Y SINCRONIZACIÓN ===
+    Note over U,Email: 📱 Flujo de Trabajo Offline con PWA
+
+    Note over U: User is working online
+    U->>SW: 1. Service Worker caches board data
+    SW->>SW: 2. Store in IndexedDB: boards, lists, cards
+    
+    Note over U: Network connection lost
+    U->>U: 3. navigator.onLine = false detected
+    U->>U: 4. Show "Working Offline" banner
+    
+    Note over U: User continues editing
+    U->>U: 5. Edit card title: "Fix authentication bug"
+    U->>SW: 6. Queue change in offline storage
+    SW->>SW: 7. Store in IndexedDB offline_queue
+    U->>U: 8. Update UI optimistically
+    
+    U->>U: 9. Move card to different list
+    U->>SW: 10. Queue move operation
+    SW->>SW: 11. Store move in offline_queue
+    U->>U: 12. Update UI with new position
+    
+    Note over U: Network connection restored
+    U->>U: 13. navigator.onLine = true detected
+    U->>U: 14. Start sync process
+    
+    SW->>SW: 15. Get offline_queue from IndexedDB
+    
+    loop For each queued operation
+        SW->>LB: 16. Replay operation: PUT /api/cards/{id}
+        LB->>GW: 17. Route with stored JWT
+        
+        alt Operation successful
+            GW->>BS: 18. Process operation
+            BS->>DB: 19. Apply changes
+            BS->>SW: 20. 200 OK
+            SW->>SW: 21. Remove from offline_queue
+        else Conflict detected
+            BS->>SW: 22. 409 Conflict with current server state
+            SW->>U: 23. Show conflict resolution dialog
+            U->>U: 24. User chooses resolution strategy
+            U->>SW: 25. Apply conflict resolution
+        end
+    end
+    
+    SW->>U: 26. Hide "Working Offline" banner
+    U->>U: 27. Show "Sync completed" notification
+
+    %% === DIAGRAMA 7: NOTIFICACIONES PUSH (PWA) ===
+    Note over U,Email: 🔔 Flujo de Notificaciones Push en Tiempo Real
+
+    Note over U: Significant event occurs (card assigned)
+    BS->>RS: 1. Publish card_assigned event
+    RS->>NS: 2. Event received by Notification Service
+    
+    NS->>DB: 3. Get notification preferences for user
+    DB->>NS: 4. User has push notifications enabled
+    
+    NS->>DB: 5. INSERT INTO notifications (user_id, type, data)
+    DB->>NS: 6. Notification record created
+    
+    NS->>RD: 7. Check if user is online
+    RD->>NS: 8. User offline - queue for push delivery
+    
+    NS->>MQ: 9. Queue push notification job
+    MQ->>NS: 10. Process push notification
+    
+    NS->>NS: 11. Generate push payload
+    Note over NS: Payload includes:<br/>- Title: "Card assigned"<br/>- Body: "Task assigned to you"<br/>- Icon, actions, data
+    
+    NS->>U: 12. Send Web Push API notification
+    U->>SW: 13. Service Worker receives push
+    
+    SW->>SW: 14. Process push event
+    SW->>U: 15. Show native OS notification
+    
+    Note over U: User clicks notification
+    U->>SW: 16. notificationclick event
+    SW->>U: 17. Open/focus PWA
+    U->>U: 18. Navigate to specific card
+    
+    U->>LB: 19. Mark notification as read
+    LB->>NS: 20. PUT /api/notifications/{id}/read
+    NS->>DB: 21. UPDATE notifications SET is_read = true
+    NS->>WS: 22. Update notification count in real-time
+    WS->>U: 23. Update notification badge
+
+    %% === DIAGRAMA 8: ESCALABILIDAD Y BALANCEADOR DE CARGA ===
+    Note over U,Email: ⚖️ Flujo de Load Balancing y High Availability
+
+    Note over U: Multiple users accessing simultaneously
+    U->>CDN: 1. GET /app (static assets)
+    CDN->>U: 2. Serve from edge cache (fast)
+    
+    U->>LB: 3. POST /api/boards (API request)
+    LB->>LB: 4. Health check backend services
+    
+    Note over LB: Round-robin load balancing
+    LB->>BS: 5. Route to Board Service Instance 1
+    BS->>DB: 6. Query PostgreSQL Master
+    
+    Note over U: Another user makes request
+    U->>LB: 7. GET /api/boards (different user)
+    LB->>BS: 8. Route to Board Service Instance 2
+    BS->>DB: 9. Query PostgreSQL Read Replica
+    
+    Note over U: WebSocket connections distributed
+    U->>LB: 10. WebSocket connection request
+    LB->>WS: 11. Route to WebSocket Server 1
+    WS->>RS: 12. Subscribe to Redis Streams
+    
+    U->>LB: 13. Another WebSocket connection
+    LB->>WS: 14. Route to WebSocket Server 2
+    WS->>RS: 15. Subscribe to same Redis Streams
+    
+    Note over RS: Redis Streams enable multi-server coordination
+    RS->>WS: 16. Event published to all subscribers
+    WS->>U: 17. All users receive real-time updates
+    
+    Note over LB: Circuit breaker pattern
+    alt Service healthy
+        LB->>BS: 18. Forward request normally
+        BS->>LB: 19. Success response
+    else Service failing
+        LB->>LB: 20. Circuit breaker OPEN
+        LB->>U: 21. 503 Service Temporarily Unavailable
+        LB->>LB: 22. Retry with exponential backoff
+    end
+
+    %% === NOTA: Patrones implementados ===
+    Note over U,Email: Sistema implementa:<br/>- Optimistic Updates para UX fluida<br/>- Event Sourcing con Redis Streams<br/>- CQRS con read/write separation<br/>- Circuit Breaker para resilencia<br/>- Offline-first con Service Workers<br/>- Real-time collaboration con WebSockets

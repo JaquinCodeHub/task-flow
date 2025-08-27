@@ -1,0 +1,375 @@
+graph TD
+    %% Comentarios:
+    %% - Arquitectura distribuida para aplicación Kanban tipo Trello con tiempo real
+    %% - Backend API REST + Frontend SPA con WebSockets para colaboración
+    %% - Incluye microservicios, caché distribuido, cola de mensajes y CDN
+    %% - Optimizado para escalabilidad horizontal y alta disponibilidad
+
+    %% === USUARIOS Y DISPOSITIVOS ===
+    subgraph USERS ["👥 Users & Devices"]
+        WebUser[Web Users<br/>Desktop Browsers]
+        MobileUser[Mobile Users<br/>PWA + Native Apps]
+        TabletUser[Tablet Users<br/>Responsive Web]
+    end
+
+    %% === CDN Y EDGE ===
+    subgraph CDN_LAYER ["🌐 CDN & Edge Layer"]
+        CloudflareCDN[Cloudflare CDN<br/>Global Edge Network]
+        StaticAssets[Static Assets<br/>JS, CSS, Images]
+        EdgeCache[Edge Cache<br/>API Responses]
+    end
+
+    %% === LOAD BALANCER ===
+    subgraph LOAD_BALANCER ["⚖️ Load Balancer"]
+        NginxLB[Nginx Load Balancer<br/>SSL Termination<br/>Rate Limiting]
+        HealthCheck[Health Checks<br/>Circuit Breaker]
+    end
+
+    %% === FRONTEND LAYER ===
+    subgraph FRONTEND ["🎨 Frontend Layer (SPA)"]
+        subgraph REACT_APP ["React.js Application"]
+            ReactRouter[React Router<br/>Client-side Routing]
+            ReduxStore[Redux Toolkit<br/>Global State Management]
+            SocketIOClient[Socket.IO Client<br/>Real-time Communication]
+            DragDropKit[DND-Kit Library<br/>Drag and Drop System]
+            PWAFeatures[PWA Features<br/>Service Worker<br/>Offline Support]
+        end
+        
+        subgraph UI_COMPONENTS ["UI Components"]
+            BoardCanvas[Board Canvas<br/>Kanban Lists & Cards]
+            CardModal[Card Modal<br/>Detailed Card View]
+            RealTimeIndicators[Real-time Indicators<br/>User Presence<br/>Typing Status]
+            NotificationSystem[Notification System<br/>Toast + Push Notifications]
+        end
+        
+        subgraph PWA_LAYER ["PWA Layer"]
+            ServiceWorker[Service Worker<br/>Caching Strategy<br/>Background Sync]
+            IndexedDB[IndexedDB<br/>Offline Storage]
+            PushManager[Push Manager<br/>Web Push API]
+        end
+    end
+
+    %% === API GATEWAY ===
+    subgraph API_GATEWAY ["🚪 API Gateway"]
+        Kong[Kong API Gateway<br/>Route Management<br/>Authentication<br/>Rate Limiting]
+        JWTValidation[JWT Validation<br/>Token Refresh<br/>RBAC Authorization]
+        RequestLogging[Request Logging<br/>Analytics<br/>Monitoring]
+    end
+
+    %% === BACKEND SERVICES ===
+    subgraph BACKEND ["🏗️ Backend Services"]
+        subgraph AUTH_SERVICE ["Authentication Service"]
+            AuthAPI[Auth API<br/>Login/Register<br/>JWT Management]
+            PasswordHash[Password Hashing<br/>bcrypt]
+            EmailVerification[Email Verification<br/>Token Management]
+        end
+        
+        subgraph BOARD_SERVICE ["Board Management Service"]
+            BoardAPI[Board API<br/>CRUD Operations<br/>Permission Management]
+            ListAPI[List API<br/>List Management<br/>Ordering]
+            CardAPI[Card API<br/>Card CRUD<br/>Drag & Drop Logic]
+        end
+        
+        subgraph USER_SERVICE ["User Management Service"]
+            UserAPI[User API<br/>Profile Management<br/>Preferences]
+            InvitationAPI[Invitation API<br/>Workspace/Board Invites]
+            MembershipAPI[Membership API<br/>Role Management]
+        end
+        
+        subgraph NOTIFICATION_SERVICE ["Notification Service"]
+            NotificationAPI[Notification API<br/>In-app Notifications]
+            PushService[Push Service<br/>Web Push Notifications]
+            EmailService[Email Service<br/>Transactional Emails]
+        end
+        
+        subgraph FILE_SERVICE ["File Management Service"]
+            FileUploadAPI[File Upload API<br/>Multipart Handling]
+            ImageProcessing[Image Processing<br/>Thumbnails<br/>Compression]
+            FileStorage[File Storage<br/>S3 Compatible]
+        end
+        
+        subgraph ACTIVITY_SERVICE ["Activity Tracking Service"]
+            ActivityAPI[Activity API<br/>Activity Logs<br/>Audit Trail]
+            SearchAPI[Search API<br/>Global Search<br/>Elasticsearch]
+            AnalyticsAPI[Analytics API<br/>Usage Statistics]
+        end
+    end
+
+    %% === REAL-TIME LAYER ===
+    subgraph REALTIME ["⚡ Real-time Communication"]
+        subgraph WEBSOCKET_SERVERS ["WebSocket Servers"]
+            SocketIOServer1[Socket.IO Server 1<br/>Board Collaboration]
+            SocketIOServer2[Socket.IO Server 2<br/>Board Collaboration]
+            SocketIOServer3[Socket.IO Server 3<br/>Board Collaboration]
+        end
+        
+        subgraph PRESENCE_SYSTEM ["Presence System"]
+            UserPresence[User Presence<br/>Online/Offline Status]
+            BoardPresence[Board Presence<br/>Active Users per Board]
+            TypingIndicators[Typing Indicators<br/>Comment Typing Status]
+        end
+        
+        subgraph EVENT_STREAMING ["Event Streaming"]
+            RedisStreams[Redis Streams<br/>Event Log<br/>Real-time Events]
+            EventBus[Event Bus<br/>Pub/Sub Messaging]
+        end
+    end
+
+    %% === MESSAGE QUEUE ===
+    subgraph MESSAGE_QUEUE ["📬 Message Queue System"]
+        RabbitMQ[RabbitMQ<br/>Async Task Processing]
+        EmailQueue[Email Queue<br/>Transactional Emails]
+        NotificationQueue[Notification Queue<br/>Push Notifications]
+        FileProcessingQueue[File Processing Queue<br/>Image Optimization]
+        ActivityQueue[Activity Queue<br/>Event Processing]
+    end
+
+    %% === CACHING LAYER ===
+    subgraph CACHING ["🚀 Caching Layer"]
+        RedisCluster[Redis Cluster<br/>Distributed Cache<br/>Session Store]
+        
+        subgraph CACHE_TYPES ["Cache Types"]
+            SessionCache[Session Cache<br/>JWT Tokens<br/>User Sessions]
+            BoardCache[Board Cache<br/>Board Data<br/>Lists & Cards]
+            UserCache[User Cache<br/>User Profiles<br/>Permissions]
+            PresenceCache[Presence Cache<br/>Real-time Status]
+        end
+        
+        MemCache[Application Cache<br/>In-Memory Cache<br/>Frequently Accessed Data]
+    end
+
+    %% === DATABASE LAYER ===
+    subgraph DATABASE ["🗄️ Database Layer"]
+        subgraph PRIMARY_DB ["Primary Database"]
+            PostgreSQLMaster[PostgreSQL Master<br/>ACID Transactions<br/>Relational Data]
+            PostgreSQLReplica1[PostgreSQL Replica 1<br/>Read Operations]
+            PostgreSQLReplica2[PostgreSQL Replica 2<br/>Read Operations]
+        end
+        
+        subgraph SEARCH_DB ["Search Database"]
+            Elasticsearch[Elasticsearch<br/>Full-text Search<br/>Analytics]
+            ElasticReplica[Elasticsearch Replica<br/>High Availability]
+        end
+        
+        subgraph TIMESERIES_DB ["Time Series Database"]
+            InfluxDB[InfluxDB<br/>Metrics & Analytics<br/>Time-series Data]
+        end
+    end
+
+    %% === FILE STORAGE ===
+    subgraph STORAGE ["💾 Storage Layer"]
+        subgraph OBJECT_STORAGE ["Object Storage"]
+            S3Primary[AWS S3 / MinIO<br/>Primary Storage<br/>User Uploads]
+            S3Backup[S3 Backup<br/>Disaster Recovery]
+        end
+        
+        subgraph LOCAL_STORAGE ["Local Storage"]
+            TempStorage[Temporary Storage<br/>File Processing<br/>Upload Staging]
+        end
+    end
+
+    %% === EXTERNAL SERVICES ===
+    subgraph EXTERNAL ["🔌 External Services"]
+        subgraph EMAIL_PROVIDERS ["Email Providers"]
+            SendGrid[SendGrid<br/>Transactional Emails<br/>Marketing Emails]
+            SESBackup[AWS SES<br/>Backup Email Service]
+        end
+        
+        subgraph PUSH_SERVICES ["Push Services"]
+            WebPushService[Web Push Service<br/>Browser Notifications]
+            FCM[Firebase Cloud Messaging<br/>Mobile Push Notifications]
+        end
+        
+        subgraph MONITORING ["Monitoring Services"]
+            DatadogAPM[Datadog APM<br/>Performance Monitoring]
+            SentryErrors[Sentry<br/>Error Tracking]
+            LoggingService[Centralized Logging<br/>ELK Stack]
+        end
+    end
+
+    %% === SECURITY LAYER ===
+    subgraph SECURITY ["🔒 Security Layer"]
+        WAF[Web Application Firewall<br/>DDoS Protection<br/>Bot Detection]
+        RateLimiter[Rate Limiter<br/>API Throttling<br/>User-based Limits]
+        SecurityScanner[Security Scanner<br/>Vulnerability Detection<br/>OWASP Compliance]
+    end
+
+    %% === DEPLOYMENT INFRASTRUCTURE ===
+    subgraph INFRASTRUCTURE ["☁️ Infrastructure Layer"]
+        subgraph KUBERNETES ["Kubernetes Cluster"]
+            K8SMaster[K8s Master Nodes<br/>Control Plane]
+            K8SWorkers[K8s Worker Nodes<br/>Application Pods]
+            K8SIngress[K8s Ingress<br/>Traffic Routing]
+        end
+        
+        subgraph MONITORING_INFRA ["Infrastructure Monitoring"]
+            Prometheus[Prometheus<br/>Metrics Collection]
+            Grafana[Grafana<br/>Dashboards<br/>Alerting]
+            AlertManager[Alert Manager<br/>Incident Response]
+        end
+        
+        subgraph CI_CD ["CI/CD Pipeline"]
+            GitLabCI[GitLab CI/CD<br/>Automated Testing<br/>Deployment]
+            DockerRegistry[Docker Registry<br/>Container Images]
+            HelmCharts[Helm Charts<br/>K8s Configuration]
+        end
+    end
+
+    %% === CONEXIONES PRINCIPALES ===
+    
+    %% Usuarios a CDN
+    USERS --> CloudflareCDN
+    CloudflareCDN --> StaticAssets
+    CloudflareCDN --> EdgeCache
+    CloudflareCDN --> NginxLB
+
+    %% Load Balancer a Frontend
+    NginxLB --> FRONTEND
+    HealthCheck --> BACKEND
+
+    %% Frontend interno
+    ReactRouter --> ReduxStore
+    ReduxStore --> SocketIOClient
+    BoardCanvas --> DragDropKit
+    SocketIOClient --> RealTimeIndicators
+    ServiceWorker --> IndexedDB
+    ServiceWorker --> PushManager
+
+    %% API Gateway
+    NginxLB --> Kong
+    Kong --> JWTValidation
+    Kong --> RequestLogging
+    Kong --> BACKEND
+
+    %% Backend Services conexiones
+    AuthAPI --> PostgreSQLMaster
+    BoardAPI --> PostgreSQLMaster
+    UserAPI --> PostgreSQLMaster
+    NotificationAPI --> PostgreSQLMaster
+    
+    BoardAPI --> BoardCache
+    UserAPI --> UserCache
+    AuthAPI --> SessionCache
+
+    %% Real-time layer
+    SocketIOClient --> SocketIOServer1
+    SocketIOClient --> SocketIOServer2
+    SocketIOClient --> SocketIOServer3
+    
+    SocketIOServer1 --> RedisStreams
+    SocketIOServer2 --> RedisStreams
+    SocketIOServer3 --> RedisStreams
+    
+    UserPresence --> PresenceCache
+    BoardPresence --> PresenceCache
+    RedisStreams --> EventBus
+
+    %% Message Queue conexiones
+    EmailService --> EmailQueue
+    PushService --> NotificationQueue
+    ImageProcessing --> FileProcessingQueue
+    ActivityAPI --> ActivityQueue
+    
+    EmailQueue --> SendGrid
+    NotificationQueue --> WebPushService
+    NotificationQueue --> FCM
+
+    %% Caching conexiones
+    RedisCluster --> SessionCache
+    RedisCluster --> BoardCache
+    RedisCluster --> UserCache
+    RedisCluster --> PresenceCache
+    BACKEND --> MemCache
+
+    %% Database conexiones
+    BACKEND --> PostgreSQLMaster
+    BACKEND --> PostgreSQLReplica1
+    BACKEND --> PostgreSQLReplica2
+    
+    SearchAPI --> Elasticsearch
+    Elasticsearch --> ElasticReplica
+    AnalyticsAPI --> InfluxDB
+
+    %% Storage conexiones
+    FileUploadAPI --> S3Primary
+    ImageProcessing --> TempStorage
+    S3Primary --> S3Backup
+
+    %% Security layer
+    CloudflareCDN --> WAF
+    Kong --> RateLimiter
+    BACKEND --> SecurityScanner
+
+    %% Infrastructure conexiones
+    BACKEND --> K8SWorkers
+    REALTIME --> K8SWorkers
+    MESSAGE_QUEUE --> K8SWorkers
+    
+    K8SMaster --> K8SWorkers
+    K8SIngress --> NginxLB
+    
+    Prometheus --> K8SWorkers
+    Prometheus --> DATABASE
+    Grafana --> Prometheus
+    AlertManager --> Grafana
+
+    %% CI/CD conexiones
+    GitLabCI --> DockerRegistry
+    DockerRegistry --> K8SWorkers
+    HelmCharts --> K8SMaster
+
+    %% External services
+    BACKEND --> EXTERNAL
+    DatadogAPM --> BACKEND
+    SentryErrors --> FRONTEND
+    SentryErrors --> BACKEND
+    LoggingService --> BACKEND
+
+    %% === FLUJOS DE DATOS CRÍTICOS ===
+    
+    %% Flujo de autenticación
+    ReactRouter -.->|Login Request| AuthAPI
+    AuthAPI -.->|JWT Token| SessionCache
+    SessionCache -.->|Session Data| JWTValidation
+
+    %% Flujo de tiempo real
+    BoardCanvas -.->|Drag & Drop| BoardAPI
+    BoardAPI -.->|Card Moved Event| RedisStreams
+    RedisStreams -.->|Real-time Update| SocketIOServer1
+    SocketIOServer1 -.->|WebSocket Event| RealTimeIndicators
+
+    %% Flujo de notificaciones
+    ActivityAPI -.->|Activity Event| ActivityQueue
+    ActivityQueue -.->|Process Notification| NotificationService
+    NotificationService -.->|Push Message| PushManager
+
+    %% Flujo de archivos
+    CardModal -.->|File Upload| FileUploadAPI
+    FileUploadAPI -.->|Process Image| FileProcessingQueue
+    FileProcessingQueue -.->|Optimized File| S3Primary
+
+    %% Flujo de búsqueda
+    SearchAPI -.->|Index Data| Elasticsearch
+    Elasticsearch -.->|Search Results| SearchAPI
+    SearchAPI -.->|Cached Results| RedisCluster
+
+    %% === ESCALABILIDAD Y ALTA DISPONIBILIDAD ===
+    
+    %% Replicación de base de datos
+    PostgreSQLMaster -.->|Replication| PostgreSQLReplica1
+    PostgreSQLMaster -.->|Replication| PostgreSQLReplica2
+    
+    %% Load balancing WebSocket
+    RedisStreams -.->|Load Balance| SocketIOServer1
+    RedisStreams -.->|Load Balance| SocketIOServer2
+    RedisStreams -.->|Load Balance| SocketIOServer3
+
+    %% Cache distribution
+    BoardCache -.->|Distributed Cache| RedisCluster
+    UserCache -.->|Distributed Cache| RedisCluster
+    PresenceCache -.->|Distributed Cache| RedisCluster
+
+    %% Backup strategies
+    PostgreSQLMaster -.->|Backup| S3Backup
+    Elasticsearch -.->|Backup| S3Backup
+    RedisCluster -.->|Backup| S3Backup
